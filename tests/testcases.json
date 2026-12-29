@@ -586,8 +586,7 @@
       "10 | Principal [1/2] : SP2ZD731ANQZT6J4K3F5N8A40ZXWXC1XFXHVVQ",
       "10 | Principal [2/2] : FKE",
       "11 | Asset name : sbtc-token",
-      "12 | Fungi. Code : SentEq",
-      "13 | Token amount : 20001"
+      "12 | Token amount : SentEq 20001"
     ],
     "output_expert": [
       "0 | Origin [1/2] : ST1GDQCSEZR65DREM33021X6BE72NDDN61MTP2",
@@ -607,8 +606,7 @@
       "10 | Principal [1/2] : SP2ZD731ANQZT6J4K3F5N8A40ZXWXC1XFXHVVQ",
       "10 | Principal [2/2] : FKE",
       "11 | Asset name : sbtc-token",
-      "12 | Fungi. Code : SentEq",
-      "13 | Token amount : 20001"
+      "12 | Token amount : SentEq 20001"
     ]
   }
 ]

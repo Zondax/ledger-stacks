@@ -21,7 +21,7 @@
   ],
   "dependencies": {
     "@zondax/ledger-stacks": "^1.2.0",
-    "@zondax/zemu": "^0.67.4"
+    "@zondax/zemu": "^0.69.0"
   },
   "devDependencies": {
     "@ledgerhq/hw-transport": "^6.35.2",

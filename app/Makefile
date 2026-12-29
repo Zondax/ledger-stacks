@@ -141,8 +141,13 @@ DEFINES += APP_BLINDSIGN_MODE_ENABLED
 ########################################
 #           Rust configuration         #
 ########################################
+# thumbv6m-none-eabi enforces aligned accesses, like the C SDK
+# (-mno-unaligned-access). Since LLVM 23, unaligned accesses are lowered to
+# __aeabi_uread4/uwrite4... calls, which rust/src/aeabi_unaligned.rs provides.
 RUST_TARGET := thumbv6m-none-eabi
 LDLIBS += -L$(CURDIR)/rust/target/$(RUST_TARGET)/release -lrslib
+# Relink the app when the Rust library changes
+APP_CUSTOM_LINK_DEPENDENCIES = rust
 
 ########################################
 

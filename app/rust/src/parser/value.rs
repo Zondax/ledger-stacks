@@ -120,16 +120,20 @@ impl<'a> Value<'a> {
             return Err(ParserError::UnexpectedBufferEnd.into());
         }
 
-        let mut depth = 0;
-
-        Self::value_len_impl::<MAX_DEPTH>(&mut depth, bytes)
+        Self::value_len_impl::<MAX_DEPTH>(0, bytes)
     }
 
+    // `depth` is passed by value and raised by one on every descent into a
+    // container or wrapper, so it measures true nesting. Threading a single
+    // `&mut` counter only advanced on same-type nesting (a list inside a list,
+    // a tuple inside a tuple), so a value that alternated a list and a tuple
+    // descended without ever advancing it; it also carried over between sibling
+    // values, so a wide but shallow value counted as if it were deep.
     fn value_len_impl<const MAX_DEPTH: u8>(
-        depth: &mut u8,
+        depth: u8,
         bytes: &'a [u8],
     ) -> Result<usize, nom::Err<ParserError>> {
-        Self::check_recursion_limit::<MAX_DEPTH>(*depth)?;
+        Self::check_recursion_limit::<MAX_DEPTH>(depth)?;
 
         if bytes.is_empty() {
             return Ok(0);
@@ -178,9 +182,8 @@ impl<'a> Value<'a> {
                     return Err(nom::Err::Error(ParserError::UnexpectedBufferEnd));
                 }
 
-                // Increase recursion counter
-                *depth += 1;
-                Self::value_len_impl::<MAX_DEPTH>(depth, rem)?
+                // Descend into the wrapped value one level deeper.
+                Self::value_len_impl::<MAX_DEPTH>(depth + 1, rem)?
             }
         };
 
@@ -189,11 +192,11 @@ impl<'a> Value<'a> {
     }
 
     fn tuple_len<const MAX_DEPTH: u8>(
-        depth: &mut u8,
+        depth: u8,
         bytes: &'a [u8],
     ) -> Result<usize, nom::Err<ParserError>> {
         // Check iteration counter
-        Self::check_recursion_limit::<MAX_DEPTH>(*depth)?;
+        Self::check_recursion_limit::<MAX_DEPTH>(depth)?;
 
         let (rem, num_pairs) = be_u32(bytes)?;
 
@@ -210,12 +213,8 @@ impl<'a> Value<'a> {
             let (rem, key) = ClarityName::read_as_bytes(remain)?;
             let key_len = key.len();
 
-            // check for a nested tuple
-            if let Ok(true) = ValueId::from_bytes(rem).map(|(_, id)| id == ValueId::Tuple) {
-                *depth += 1;
-            }
-
-            let value_len = Self::value_len_impl::<MAX_DEPTH>(depth, rem)?;
+            // Each pair's value sits one level below the tuple.
+            let value_len = Self::value_len_impl::<MAX_DEPTH>(depth + 1, rem)?;
 
             // Read out the bytes that represent the tuple pair being parsed
             // and update the remainder bytes
@@ -232,10 +231,10 @@ impl<'a> Value<'a> {
     }
 
     fn list_len<const MAX_DEPTH: u8>(
-        depth: &mut u8,
+        depth: u8,
         bytes: &'a [u8],
     ) -> Result<usize, nom::Err<ParserError>> {
-        Self::check_recursion_limit::<MAX_DEPTH>(*depth)?;
+        Self::check_recursion_limit::<MAX_DEPTH>(depth)?;
 
         // Read the number of items this list contains
         let (rem, num_items) = be_u32(bytes)?;
@@ -250,12 +249,8 @@ impl<'a> Value<'a> {
 
         // start parsing each item
         for _ in 0..num_items {
-            // check for a nested list
-            if let Ok(true) = ValueId::from_bytes(remain).map(|(_, id)| id == ValueId::List) {
-                *depth += 1;
-            }
-
-            let item_len = Self::value_len_impl::<MAX_DEPTH>(depth, remain)?;
+            // Each item sits one level below the list.
+            let item_len = Self::value_len_impl::<MAX_DEPTH>(depth + 1, remain)?;
 
             // update the raw data so, we parse the next tuple pair
             let (rem, _) = take(item_len)(remain)?;
@@ -326,7 +321,7 @@ pub fn value_to_string_impl<const MAX_DEPTH: u8>(
                 *depth += 1;
                 let item = value_to_string_impl::<MAX_DEPTH>(depth, remain)?;
                 list_items.push(item);
-                let value_len = Value::value_len_impl::<MAX_DEPTH>(depth, remain)?;
+                let value_len = Value::value_len_impl::<MAX_DEPTH>(*depth, remain)?;
 
                 // Move to the next item
                 let (rem, _) = take(value_len)(remain)?;
@@ -345,7 +340,7 @@ pub fn value_to_string_impl<const MAX_DEPTH: u8>(
                 let value = value_to_string_impl::<MAX_DEPTH>(depth, rem)?;
                 tuple_items.push(format!("{}: {}", key_str, value));
 
-                let value_len = Value::value_len_impl::<MAX_DEPTH>(depth, rem)?;
+                let value_len = Value::value_len_impl::<MAX_DEPTH>(*depth, rem)?;
 
                 // Move to the next pair
                 let (rem, _) = take(key.len() + value_len)(remain)?;
@@ -464,9 +459,17 @@ mod test {
         assert!(matches!(value.value_id(), ValueId::List));
         assert_eq!(bytes.len(), value.0.len());
 
-        let four_nested_list = "0b000000040b000000030000000000000000000000000000000001000000000000000000000000000000000200000000000000000000000000000000030b000000030000000000000000000000000000000001000000000000000000000000000000000200000000000000000000000000000000030b000000030000000000000000000000000000000001000000000000000000000000000000000200000000000000000000000000000000030b00000003000000000000000000000000000000000100000000000000000000000000000000020000000000000000000000000000000003";
-        let bytes = hex::decode(four_nested_list).unwrap();
-        // should fail, too depth value(4-recursion levels)
+        // Four sibling lists, each only one level deep: wide but shallow. Depth is
+        // measured per branch, so this stays within a depth-2 limit instead of its
+        // four siblings adding up.
+        let four_wide_lists = "0b000000040b000000030000000000000000000000000000000001000000000000000000000000000000000200000000000000000000000000000000030b000000030000000000000000000000000000000001000000000000000000000000000000000200000000000000000000000000000000030b000000030000000000000000000000000000000001000000000000000000000000000000000200000000000000000000000000000000030b00000003000000000000000000000000000000000100000000000000000000000000000000020000000000000000000000000000000003";
+        let bytes = hex::decode(four_wide_lists).unwrap();
+        Value::value_len::<2>(&bytes).expect("a wide but shallow list fits a depth-2 limit");
+
+        // Three single-item lists nested one inside the next: genuinely three
+        // levels deep, so a depth-2 limit refuses it.
+        let deep_list = "0b000000010b000000010b000000010000000000000000000000000000000001";
+        let bytes = hex::decode(deep_list).unwrap();
         Value::value_len::<2>(&bytes).unwrap_err();
     }
 
