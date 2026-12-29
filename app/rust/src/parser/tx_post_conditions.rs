@@ -316,7 +316,7 @@ mod test {
         v
     }
 
-    // Fungible post-condition (always 4 display items, never aggregated).
+    // Fungible post-condition (always 3 display items, never aggregated).
     fn ft_cond() -> Vec<u8> {
         let mut v = vec![1u8, 2, 1];
         v.extend_from_slice(&[0x11; 20]); // principal key hash
@@ -333,10 +333,10 @@ mod test {
 
     #[test]
     fn test_many_distinct_items_saturate_not_wrap() {
-        // 70 FT conditions => 280 display items. num_items must SATURATE at 255, not
+        // 100 FT conditions => 300 display items. num_items must SATURATE at 255, not
         // wrap to a small value (which would let conditions be signed without display).
         // The transaction-level checked_add(base+payload) then rejects (see num_items()).
-        let owned: Vec<Vec<u8>> = (0..70).map(|_| ft_cond()).collect();
+        let owned: Vec<Vec<u8>> = (0..100).map(|_| ft_cond()).collect();
         assert_eq!(num_items(&owned), u8::MAX);
     }
 
@@ -451,7 +451,7 @@ mod test {
         // Regression for issue #238: a 145-bin DLMM withdrawal carries 158 post-conditions
         // (155 NFT MaySend + 2 FT + 1 STX). The old 128-slice cap rejected it at parse.
         // Nothing is stored per condition now, so it parses and still shows one aggregated
-        // NFT block (4) plus the two fungible conditions (4 each).
+        // NFT block (4) plus the two fungible conditions (3 each).
         let mut owned: Vec<Vec<u8>> = (0..155u32)
             .map(|i| nft_group_cond(0xAA, b"asset-a", 0x12, 0x03 + (i as u8 & 1)))
             .collect();
@@ -463,7 +463,7 @@ mod test {
         assert_eq!(pcs.num_conditions(), 157);
 
         let total = pcs.num_items();
-        assert_eq!(total, AGGREGATED_NFT_ITEMS + 4 + 4);
+        assert_eq!(total, AGGREGATED_NFT_ITEMS + 3 + 3);
         assert_eq!(read(&mut pcs, 3, total), "155");
     }
 
@@ -478,7 +478,7 @@ mod test {
         let (rem, conditions) = PostConditions::from_bytes(&bytes).expect("at the cap must parse");
         assert!(rem.is_empty());
         assert_eq!(conditions.num_conditions(), NUM_SUPPORTED_POST_CONDITIONS);
-        // 512 * 4 display items is far past the u8 index; the count saturates rather than
+        // 512 * 3 display items is far past the u8 index; the count saturates rather than
         // wrapping, and it is `Transaction::num_items` that refuses the transaction.
         assert_eq!(conditions.num_items(), u8::MAX);
     }
@@ -570,7 +570,7 @@ mod test {
         let total = pcs.num_items();
         assert_eq!(
             total,
-            4 + AGGREGATED_NFT_ITEMS + 3 + AGGREGATED_NFT_ITEMS + 4
+            3 + AGGREGATED_NFT_ITEMS + 3 + AGGREGATED_NFT_ITEMS + 3
         );
 
         for idx in 0..total {

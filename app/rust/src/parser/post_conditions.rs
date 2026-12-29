@@ -298,8 +298,8 @@ impl<'a> TransactionPostCondition<'a> {
     pub fn num_items(&self) -> u8 {
         match self {
             // Staking: principal + code + amount. Pox: principal + code.
-            Self::Stx(..) | Self::Nonfungible(..) | Self::Staking(..) => 3,
-            Self::Fungible(..) => 4,
+            // Fungible: principal + asset name + code and amount on one item.
+            Self::Stx(..) | Self::Nonfungible(..) | Self::Staking(..) | Self::Fungible(..) => 3,
             Self::Pox(..) => 2,
         }
     }
@@ -403,27 +403,31 @@ impl<'a> TransactionPostCondition<'a> {
                         crate::check_canary!();
                         zxformat::page_string(out_value, name, page_idx)
                     }
-                    // Fungible code
+                    // Fungible code and amount of tokens, as one item: "SentLe 5000000".
+                    // A code is six bytes and a u64 at most twenty digits, so with the
+                    // space between them the pair fits MAX_STR_BUFF_LEN.
                     2 => {
-                        writer_key
-                            .write_str("Fungi. Code")
-                            .map_err(|_| ParserError::UnexpectedBufferEnd)?;
-                        let code = self
-                            .fungible_condition_code()
-                            .ok_or(ParserError::InvalidFungibleCode)?;
-                        crate::check_canary!();
-                        zxformat::page_string(out_value, code.to_str().as_bytes(), page_idx)
-                    }
-                    // Amount of tokens
-                    3 => {
                         writer_key
                             .write_str("Token amount")
                             .map_err(|_| ParserError::UnexpectedBufferEnd)?;
+                        let code = self
+                            .fungible_condition_code()
+                            .ok_or(ParserError::InvalidFungibleCode)?
+                            .to_str()
+                            .as_bytes();
                         let token = self
                             .tokens_amount_str()
                             .ok_or(ParserError::UnexpectedValue)?;
+                        let len = code.len() + 1 + token.len();
+                        let mut text = [0u8; zxformat::MAX_STR_BUFF_LEN];
+                        if len > text.len() {
+                            return Err(ParserError::UnexpectedBufferEnd);
+                        }
+                        text[..code.len()].copy_from_slice(code);
+                        text[code.len()] = b' ';
+                        text[code.len() + 1..len].copy_from_slice(&token[..token.len()]);
                         crate::check_canary!();
-                        zxformat::page_string(out_value, &token[..token.len()], page_idx)
+                        zxformat::page_string(out_value, &text[..len], page_idx)
                     }
                     _ => Err(ParserError::DisplayIdxOutOfRange),
                 }

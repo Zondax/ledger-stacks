@@ -2,13 +2,15 @@
 // fuzzing) link std, which also provides the panic handler defined below.
 #![cfg_attr(target_os = "none", no_std)]
 #![no_builtins]
-#![macro_use]
 
 extern crate no_std_compat as std;
 
 mod bolos;
 pub mod parser;
 mod zxformat;
+
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+mod aeabi_unaligned;
 
 // The panic handler is only needed on the bare-metal device target; on host
 // builds (tests, clippy, fuzzing) std already provides one, so defining ours

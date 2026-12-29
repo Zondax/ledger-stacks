@@ -40,12 +40,13 @@ const POST_CONDITION_WARNING_IDX: u8 = TX_ORIGIN_ITEMS;
 /// Most display items a transaction may have.
 ///
 /// Not 255. zxlib hands the review screens their index through
-/// `viewfunc_getItem_t(int8_t displayIdx, ..)` (deps/ledger-zxlib/app/ui/view.h), so index 128
-/// and up arrive negative, `parser_getItem` compares them against `numItems` as an unsigned
-/// value, and the item is refused. The ceiling belongs to the UI, not to the u8 the parser
-/// counts with, and a transaction past it cannot be reviewed on any screen -- blind signing
-/// included, since that shows the same items behind a warning. Refusing it is the honest answer.
-pub const MAX_DISPLAY_ITEMS: u8 = 128;
+/// `viewfunc_getItem_t(uint8_t displayIdx, ..)` (deps/ledger-zxlib/app/ui/view.h) and keeps index
+/// 255 for the intro text, and on Nano the item counter is a u8 that also holds the closing
+/// screen, so 254 items is the most every device can page through. The ceiling belongs to the
+/// UI, not to the u8 the parser counts with, and a transaction past it cannot be reviewed on any
+/// screen -- blind signing included, since that shows the same items behind a warning. Refusing
+/// it is the honest answer.
+pub const MAX_DISPLAY_ITEMS: u8 = 254;
 
 #[repr(u8)]
 #[derive(Clone, PartialEq, Copy)]

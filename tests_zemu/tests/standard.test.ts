@@ -1738,7 +1738,7 @@ describe('Standard', function () {
 
   // Skip NanoS for large contract deployments due to memory restrictions
   // NanoS buffer can't handle contracts as large as dlmm-core (81KB)
-  test.concurrent.each(models.filter((m) => m.name !== 'nanos'))('sign dlmm-core contract deployment', async function (m) {
+  test.concurrent.each(models)('sign dlmm-core contract deployment', async function (m) {
     const sim = new Zemu(m.path)
     const path = "m/44'/5757'/5'/0/0"
 
@@ -1906,7 +1906,7 @@ describe('Standard', function () {
   // This test reproduces the exact error reported: "Signer hash does not equal hash of public key(s)"
   // The issue only occurs with large contracts that require many APDU chunks
   // Skip NanoS due to memory restrictions
-  test.concurrent.each(models.filter((m) => m.name !== 'nanos'))('sign multisig 1/1 LARGE contract deployment (~80KB)', async function (m) {
+  test.concurrent.each(models)('sign multisig 1/1 LARGE contract deployment (~80KB)', async function (m) {
     const sim = new Zemu(m.path)
     const network = STACKS_TESTNET
     const path = "m/44'/5757'/0'/0/0"
@@ -2161,9 +2161,49 @@ describe('Standard', function () {
     }
   })
 
+  // Long aggregator routes — issue #247. `four-hop` is a 5 stSTX to SATOSHI swap routed as one
+  // four-hop path: 34 scalar arguments, 23 fungible and 8 STX post-conditions in deny mode,
+  // 133 display items. `split-control` is the same swap split in two, 160 items. Both show every
+  // value, so neither needs blind signing. Real unsigned transaction blobs, keyed by label.
+  const swapFixtures: Record<string, string> = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, 'aggregator_swap.json'), 'utf8'),
+  )
+  const swapCases = models.flatMap((m) => Object.keys(swapFixtures).map((name) => ({ m, name })))
+
+  test.concurrent.each(swapCases)(
+    'sign_aggregator_swap',
+    async function ({ m, name }) {
+      const sim = new Zemu(m.path)
+      const dpath = "m/44'/5757'/0'/0/0"
+      try {
+        await sim.start({ ...defaultOptions, model: m.name })
+        const app = new StacksApp(sim.getTransport())
+        const pk = await app.getAddressAndPubKey(dpath, AddressVersion.MainnetSingleSig)
+        expect(pk.returnCode).toEqual(0x9000)
+
+        // The blob origin is the reporter's key, so patch the 20-byte signer hash (offset 7)
+        // to the test device's, as the DLMM cases above do.
+        const blob = Buffer.from(swapFixtures[name], 'hex')
+        dlmmHash160(pk.publicKey.toString('hex')).copy(blob, 7)
+
+        const signatureRequest = app.sign(dpath, blob)
+        await sim.waitUntilScreenIsNot(sim.getMainMenuSnapshot())
+        // Walk the whole review and approve without storing screens: these reviews run to
+        // 150+ screens per device, and what matters here is that they render and sign.
+        await sim.navigateUntilText('.', `${m.prefix.toLowerCase()}-sign_aggregator_swap_${name}`, sim.startOptions.approveKeyword, true, false)
+
+        const signature = await signatureRequest
+        expect(signature.returnCode).toEqual(0x9000)
+      } finally {
+        await sim.close()
+      }
+    },
+    900000,
+  )
+
   // Safety: a transaction with too many *distinct* (non-aggregatable) post-conditions
-  // must be REJECTED, never signed with conditions the device couldn't display. 70 FT
-  // conditions => 280 display items, over the u8/255 ceiling. Built with the device's own
+  // must be REJECTED, never signed with conditions the device couldn't display. 100 FT
+  // conditions => 300 display items, over the u8/255 ceiling. Built with the device's own
   // key as origin so this isn't an auth failure — the reject is the display-overflow path.
   test.concurrent.each(models)('rejects_too_many_post_conditions', async function (m) {
     const sim = new Zemu(m.path)
@@ -2176,7 +2216,7 @@ describe('Standard', function () {
       const devicePublicKey = pk.publicKey.toString('hex')
 
       const postConditions = []
-      for (let i = 0; i < 70; i++) {
+      for (let i = 0; i < 100; i++) {
         postConditions.push(
           Pc.principal('SP2ZD731ANQZT6J4K3F5N8A40ZXWXC1XFXHVVQFKE')
             .willSendGte(1n)
